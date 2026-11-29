@@ -13,7 +13,7 @@ a separate state folder), then copied into the fixture state, so the file format
 import hashlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, unittest
 
 from helpers import HookCase, HOOKS_DIR, PRE, POST, REPO
-from test_f44_recall import slug, key_for
+from test_f44_recall import slug, key_for, FakeEmbed
 from test_f54_nodes import Fx, node_id
 from test_content import git
 
@@ -303,6 +303,19 @@ class ByName(ScrBase):
 
 # ---------------------------------------------------------------- AC 335: index --all
 class IndexAll(ScrBase):
+    """The count `indexed <k> of <n>` is k = 0 when the embedding backend is down (F44.13, AC 168). These tests use the
+    fake embedding server of the F44 tests, so they do not depend on a backend on the machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.fe = FakeEmbed()
+        self.addCleanup(self.fe.stop)
+
+    def all(self, extra=None):
+        e = {"RECALL_EMBED_URL": self.fe.url}
+        e.update(extra or {})
+        return self.rc("index", "--all", extra=e)
+
     def test_ac335_index_all_leaves_out_the_scratch_project(self):
         s1g = self.mkdir(self.SCR, "g1")
         r1g = self.mkdir(self.H, "projg")
@@ -310,7 +323,7 @@ class IndexAll(ScrBase):
             git(p, "init", "-q")
         self.transcript(s1g)
         self.transcript(r1g)
-        r = self.rc("index", "--all")
+        r = self.all()
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
         lines = r.stdout.rstrip("\n").split("\n")
         self.assertEqual(len([l for l in lines if l.startswith(r1g + ": ")]), 1, r.stdout)
@@ -325,7 +338,7 @@ class IndexAll(ScrBase):
         git(s1g, "init", "-q")
         self.transcript(s1g)
         self.transcript(self.mkdir(self.H, "work", LHB))
-        r = self.rc("index", "--all")
+        r = self.all()
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
         self.assertEqual(r.stdout.rstrip("\n").split("\n")[-1], "indexed 0 of 0 projects", r.stdout)
         self.assert_state_empty()
@@ -337,7 +350,7 @@ class IndexAll(ScrBase):
             git(p, "init", "-q")
         self.transcript(s1g)
         self.transcript(r1g)
-        r = self.rc("index", "--all", extra={"HANDOFF_INDEX_SCRATCH": "1"})
+        r = self.all({"HANDOFF_INDEX_SCRATCH": "1"})
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
         self.assertEqual(r.stdout.rstrip("\n").split("\n")[-1], "indexed 2 of 2 projects", r.stdout)
 
@@ -348,7 +361,7 @@ class IndexAll(ScrBase):
         git(r1g, "init", "-q")
         self.transcript(bench)
         self.transcript(r1g)
-        r = self.rc("index", "--all")
+        r = self.all()
         lines = r.stdout.rstrip("\n").split("\n")
         self.assertEqual(lines[-1], "indexed 1 of 1 projects", r.stdout)
         self.assertEqual([l for l in lines if bench in l], [], r.stdout)
@@ -635,13 +648,19 @@ class CleanBase(ScrBase):
         if not os.path.exists(lock):
             open(lock, "w").close()
 
-    def take_index(self, gen_state, cwd, dest_base):
+    def take_index(self, gen_state, cwd, dest_base, tpath):
+        """Copy the product's own index file (tables as open_db makes them). With no embedding backend the index run
+        writes no `files` row, so the test adds the row of the transcript: table `files`, column `path` (F93.d)."""
         src = os.path.join(gen_state, "recall", self.key(cwd) + ".sqlite")
         self.assertTrue(os.path.isfile(src), "fixture: no index for %s" % cwd)
         a = sqlite3.connect(src)
         b = sqlite3.connect(dest_base + ".sqlite")
         try:
             a.backup(b)
+            if b.execute("select count(*) from files where path = ?", (tpath,)).fetchone()[0] == 0:
+                b.execute("insert into files(sid, path, off, lines, msgs) values (?, ?, 0, 0, 0)",
+                          (os.path.basename(tpath)[:-6], tpath))
+            b.commit()
         finally:
             a.close()
             b.close()
@@ -666,8 +685,8 @@ class CleanBase(ScrBase):
         self.tp["f"], _ = self.transcript(cf, boundary=True)
         for name, cwd in (("a", ca), ("b", cb), ("c", cc), ("d", cd), ("f", cf)):
             self.take_project(self.gen(name, cwd, index=name in ("a", "b")), cwd, os.path.join(proj, "s-" + name))
-        self.take_index(os.path.join(self.SCR, "gen-a"), ca, os.path.join(rec, "i-a"))
-        self.take_index(os.path.join(self.SCR, "gen-b"), cb, os.path.join(rec, "i-b"))
+        self.take_index(os.path.join(self.SCR, "gen-a"), ca, os.path.join(rec, "i-a"), self.tp["a"])
+        self.take_index(os.path.join(self.SCR, "gen-b"), cb, os.path.join(rec, "i-b"), self.tp["b"])
         # s-d: scratch cwd, but it holds decisions.md
         with open(os.path.join(proj, "s-d", "decisions.md"), "w") as f:
             f.write("- D1 [2026-11-29] [rule] keep this | why: test\n")
@@ -677,7 +696,7 @@ class CleanBase(ScrBase):
         # real-a and the real index
         st = self.gen("real", self.R1)
         self.take_project(st, self.R1, os.path.join(proj, "real-a"))
-        self.take_index(st, self.R1, os.path.join(rec, "i-real"))
+        self.take_index(st, self.R1, os.path.join(rec, "i-real"), self.tp["real"])
         # s-e: mixed. The state file is a JSON object keyed by transcript path (F93.d): add the key of a transcript
         # whose first cwd is the real project, with the same value as the scratch one.
         st = self.gen("e", ce, index=False)
