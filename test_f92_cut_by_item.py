@@ -61,7 +61,8 @@ def tasks_in(t):
 
 
 def users_in(t):
-    return marks(t, USERS_H, r"(?m)^- U(\d\d) ")
+    # no space after the number: the AC 90 fixture (f38.OverCap) writes `U00uuu...`
+    return marks(t, USERS_H, r"(?m)^- U(\d\d)")
 
 
 def note_lines(t):
@@ -101,6 +102,13 @@ def fixture_entries(nf=30, fw=40, nb=5, bl=170, statuses=("pending",) * 3, nu=8,
         e.append(tool("Bash", command=c + "x" * bl))
     e.append(asst("A" * al))
     return e
+
+
+class Footer:
+    def before_footer(self, t):
+        lines = t.rstrip("\n").split("\n")
+        self.assertTrue(lines[-1].startswith("Full transcript: "), lines[-1])
+        return lines[-2]
 
 
 class Cut(f36.F36):
@@ -285,7 +293,11 @@ class CutFiles(Cut):
         self.assertEqual(cmds_in(facts), ["0", "1", "2", "3", "4"])
         self.assertEqual(users_in(facts), ["%02d" % i for i in range(8)])
         self.assertIn("- /zz/dir/: f00x", facts)
-        pos = [facts.index(h) for h in EIGHT]
+        self.assertNotIn("## Background agents", facts, "the fixture has no background agent")
+        heads = [h for h in EIGHT if h != "## Background agents"]
+        for h in heads:
+            self.assertIn(h + "\n", facts, h)
+        pos = [facts.index(h) for h in heads]
         self.assertEqual(pos, sorted(pos), "F35.D order")
 
     # ---------------------------------------------------------------- AC 322 nothing cut, no note, no old facts file
@@ -315,8 +327,9 @@ class CutFiles(Cut):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertNotIn(first, r.stdout)
                 self.assertNotIn("Facts (uncut)", r.stdout)
-        r = self.run_post(pl, args=("--part", "1"))
-        self.assertIn(NOTE, r.stdout, "part 1 carries the handoff, so it carries the cut note")
+        # the cut note is just before the footer, so it is in the last part that holds handoff text (part 1 or 2)
+        outs = [self.run_post(pl, args=("--part", p)).stdout for p in "123"]
+        self.assertTrue(any(NOTE in o for o in outs), "the handoff parts carry the cut note")
 
     # ---------------------------------------------------------------- AC 324 health
     def test_ac324_health_of_a_cut_inside_a_section(self):
@@ -413,7 +426,7 @@ class CutTasks(Cut):
 
 
 # ---------------------------------------------------------------- AC 315 user messages go last, after the summary
-class CutUsers(f38.OverCap):
+class CutUsers(Footer, f38.OverCap):
     # the inherited AC 90 tests run in test_f38_fresh_summary.py, not here
     test_ac90_baseline_has_the_facts_sections_and_full_summary = None
     test_ac90_facts_dropped_then_summary_shortened_user_messages_kept = None
@@ -559,9 +572,11 @@ class FailSafe(Cut):
 
 
 # ---------------------------------------------------------------- AC 318 recovered handoff
-class Recovered(f45.F45Base):
+class Recovered(Footer, f45.F45Base):
     def entries(self):
-        e = fixture_entries(nf=30, fw=120, nb=5, nu=8, ul=600)
+        # light enough that the file is under the 9,300 cap at knob 0 (F92.c made the files section much smaller than
+        # before); the knob (the cwd length) then pushes it over the cap until 29 of 30 files have gone
+        e = fixture_entries(nf=30, fw=120, nb=5, nu=8, ul=100)
         return e + [dict(f45.BOUNDARY, timestamp=f45.iso(-60)), user(f45.POST_MSG), asst("ok")]
 
     def run_c(self, c):
