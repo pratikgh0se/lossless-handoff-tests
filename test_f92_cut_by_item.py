@@ -552,10 +552,22 @@ class UnderCap(Cut):
 
 # ---------------------------------------------------------------- AC 317 fail-safe line is never removed
 class FailSafe(Cut):
-    def test_ac317_the_replacement_line_stays_when_the_file_is_over_the_cap(self):
-        self.pad(0)
+    def faulted_over_cap(self):
+        """Handoff with the files section faulted, made over the cap on any platform. The size depends on the length of
+        the temp path (macOS /var/folders is long, Linux /tmp is short), so the paths are padded (`pad`, about 400
+        characters a step) until the hook cuts something; a cut note proves the file was over the cap."""
         e = fixture_entries()
-        t = self.go(e, 5000, extra={"HANDOFF_TEST_FAULT": "files"})
+        t = ""
+        for k in range(0, 13):
+            self.pad(k)
+            t = self.go(e, 5000, extra={"HANDOFF_TEST_FAULT": "files"})
+            if note_lines(t):
+                break
+        self.assertTrue(note_lines(t), "fixture invalid: not over the cap")
+        return t
+
+    def test_ac317_the_replacement_line_stays_when_the_file_is_over_the_cap(self):
+        t = self.faulted_over_cap()
         self.assertLessEqual(len(t), CAP)
         self.assertEqual(t.count("(section files unavailable: RuntimeError)"), 1)
         self.assertNotIn(FILES_H, t)
@@ -565,8 +577,7 @@ class FailSafe(Cut):
         self.assertEqual(self.health()["errors"], ["files"])
 
     def test_ac317_note_counts_in_the_cap(self):
-        self.pad(0)
-        t = self.go(fixture_entries(), 5000, extra={"HANDOFF_TEST_FAULT": "files"})
+        t = self.faulted_over_cap()
         self.assertLessEqual(len(t), CAP)
         self.assertTrue(t.rstrip("\n").split("\n")[-2].startswith(NOTE))
 
