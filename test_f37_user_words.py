@@ -31,6 +31,26 @@ def synth_file(total, secs=None, sec_len=1500, agent_len=5000):
     return out
 
 
+def check_note(tc, t, headings):
+    """F92.d/F92.e amend AC 73: a section is dropped when all its items are removed. The cut note (it counts in the cap)
+    names every section with removed items, and a dropped section has d == n."""
+    ls = [l for l in t.split("\n") if l.startswith("Cut to fit the size limit: ")]
+    tc.assertEqual(len(ls), 1, ls)
+    m = re.match(r"^Cut to fit the size limit: (.+)\. All facts: \S+$", ls[0])
+    tc.assertIsNotNone(m, ls[0])
+    items = {}
+    for part in m.group(1).split(", "):
+        mm = re.match(r"^(.+) (\d+) of (\d+)$", part)
+        tc.assertIsNotNone(mm, part)
+        items[mm.group(1)] = (int(mm.group(2)), int(mm.group(3)))
+    for h in headings:
+        name = re.sub(r" \(.*\)$", "", h[3:])
+        tc.assertIn(name, items, ls[0])
+        tc.assertEqual(items[name][0], items[name][1], (name, items[name]))
+    lines = t.rstrip("\n").split("\n")
+    tc.assertEqual(lines[-2], ls[0], "the note is directly before the footer line")
+
+
 def split_secs(text):
     """Split into chunks at lines starting '## ' (first chunk = header); each rstripped."""
     parts = re.split(r"(?m)^(?=## )", text.strip())
@@ -113,7 +133,8 @@ class F37(f36.F36):
 
     # ---------------------------------------------------------------- AC 73
     def _check_k(self, t, k):
-        self.assertEqual(dropped37(t, ALL8), DROP37[:k])
+        self.assertEqual(dropped37(t, ALL8), DROP37[:k])  # F92.d: a heading is gone when all items of the section went
+        check_note(self, t, DROP37[:k])
         self.assertIn(EIGHT[0], t)
         self.assertLessEqual(len(t), CAP)
         self.assertIn(AGENT_H, t)
@@ -134,6 +155,7 @@ class F37(f36.F36):
         t = self.find_k(lambda m: self.entries(ntasks=3, nd=10, hdr=200, plen=100), 6, 150,
                         cwd=lambda m: "/" + "d" * (100 * m + 100), expected=exp)
         self.assertEqual(dropped37(t, exp), [h for h in DROP37 if h in exp][:6])
+        check_note(self, t, [h for h in DROP37 if h in exp][:6])
         for h in DROP37[:-1]:
             self.assertNotIn(h, t)
         self.assertIn(EIGHT[0], t)

@@ -524,6 +524,17 @@ class OverCap(F38):
         self.assertIsNotNone(warn_line(t), c)
         self.no_old(t)
         non_user_gone = all(h not in t for h in self.non_user)
+        # F92.d/F92.e amend AC 90: a facts section is gone when all its items were removed; the cut note names it and
+        # counts in the cap (the cap check above is on the whole file, note included)
+        gone_heads = [h for h in self.non_user if h not in t]
+        if gone_heads:
+            notes = [l for l in t.split("\n") if l.startswith("Cut to fit the size limit: ")]
+            self.assertEqual(len(notes), 1, (c, notes))
+            for h in gone_heads:
+                name = re.sub(r" \(.*\)$", "", h[3:])
+                m = re.search(r"[:,] %s (\d+) of (\d+)[,.]" % re.escape(name), notes[0])
+                self.assertIsNotNone(m, (c, name, notes[0]))
+                self.assertEqual(m.group(1), m.group(2), (c, name))
         if st["present"] and st["len"] < 4000:
             self.assertTrue(non_user_gone, c)  # summary shortened only after every non-user facts section is dropped
             self.assertTrue(st["ends_dots"], c)

@@ -1,7 +1,7 @@
 """F44.12 (hooks 1.7.1) ACs 163-166 of specs/handoff-hooks-spec.md (code-blind: written from the spec only)."""
 import json, os, re, time
 import test_f44_recall as R
-from test_f44_recall import RecallBase, Hook, FakeEmbed, RECALL_LINE, _f42, canon_lines
+from test_f44_recall import RecallBase, Hook, FakeEmbed, RECALL_LINE, SHORT_RECALL_LINE, _f42, canon_lines
 
 SID = "f6f6f6f6-0000-4000-8000-000000000006"
 SENTENCE = (" If recall and the decisions list disagree, the decisions list and the user's latest words win: "
@@ -88,8 +88,9 @@ class Line(Hook):
         self.install_hooks(True)
         r = self.pre_from()
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
-        lines = canon_lines(self.latest("S").split("\n"))
-        self.assertIn(RECALL_LINE, lines)
+        lines = self.latest("S").split("\n")  # F92.a: the stored main handoff holds the short line
+        self.assertIn(SHORT_RECALL_LINE, lines)
+        self.assertNotIn(RECALL_LINE, lines)
         self.assertTrue(RECALL_LINE.endswith(SENTENCE[1:]))
 
     def test_ac166_ledger_part1_has_sentence_and_stays_under_10000(self):
