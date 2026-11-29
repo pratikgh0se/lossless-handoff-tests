@@ -53,11 +53,15 @@ class Content(HookCase):
         self.assertNotIn("umsg03", t)
         self.assertIn("umsg04", t)
         self.assertIn("umsg11", t)
-        files = re.findall(r"^- (/f/file\d\d\.py)$", t, re.M)
+        # F92.c: one line for each folder: `- /f/: file01.py, file02.py, ...` (touch order, oldest first)
+        folder_lines = re.findall(r"^- /f/: (.*)$", t, re.M)
+        self.assertEqual(len(folder_lines), 1)
+        files = folder_lines[0].split(", ")
+        self.assertTrue(all(re.fullmatch(r"file\d\d\.py", n) for n in files), files)
         self.assertEqual(len(files), 30)
-        self.assertEqual(files.count("/f/file00.py"), 1)
-        self.assertEqual(files[-1], "/f/file00.py")
-        self.assertNotIn("/f/file01.py", t)  # 35 distinct, last 30 incl. re-touched 00
+        self.assertEqual(files.count("file00.py"), 1)
+        self.assertEqual(files[-1], "file00.py")
+        self.assertNotIn("file01.py", files)  # 35 distinct, last 30 incl. re-touched 00
         cmds = re.findall(r"^- `(echo cmd\d)`$", t, re.M)
         self.assertEqual(cmds, ["echo cmd%d" % i for i in range(2, 7)])
         self.assertIn("dirty.txt", t)
@@ -228,7 +232,9 @@ class Inject(HookCase):
         self.assertNotEqual(r.stdout, "")
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
         # F36: this run is degraded (no agent file, fallback disabled): warning prefix allowed, section 6 string at the end
-        self.assertTrue(ctx.endswith("Pre-compaction handoff (auto-saved):\n" + content.strip()))
+        # F92.b amendment: no `--ledger` is registered, so the injected text holds the long recall line in the place
+        # of the short line of the stored file
+        self.assertTrue(ctx.endswith("Pre-compaction handoff (auto-saved):\n" + as_injected(content).strip()))
 
     def test_ac30_end_to_end_under_10k(self):
         e = [user(("U%02d" % i) + "u" * 700) for i in range(8)]

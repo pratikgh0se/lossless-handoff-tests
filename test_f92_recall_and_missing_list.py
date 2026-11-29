@@ -2,7 +2,7 @@
 decisions list is an empty list (ACs 325-327). Code-blind: written from the F92 text only.
 Fixture: a temp HOME with the hook files copied into `~/.claude/hooks` (so the marker `.recall-rules` can be set), a git
 project, and the state folder. HANDOFF_SUMMARY=0, HANDOFF_LEDGER=0 unless stated."""
-import glob, os, re, subprocess, sys, unittest
+import glob, json, os, re, subprocess, sys, unittest
 
 from helpers import user, asst, PLAIN
 from levers_common import (Lab, RULE_A, RULE_SENTENCE, MCP_SUFFIX, TOOL, register_mcp, additional_context,
@@ -47,10 +47,38 @@ class Base(Lab):
     def recall_lines(self, text):
         return [l for l in text.split("\n") if l.startswith("- recall:")]
 
+    # F92.b amendment: condition C needs HANDOFF_LEDGER not `0` at session start. The classes of ACs 305-308 set this to
+    # True. The PreCompact run keeps HANDOFF_LEDGER=0 (no ledger merge call in the fixture).
+    ledger_env_on = False
+
+    def settings(self, content="ledger"):
+        """Write the temp HOME `~/.claude/settings.json`. "ledger": a SessionStart command that holds `--ledger`;
+        "no_ledger": a SessionStart command without `--ledger`; "bad_json": text that is not JSON; None: no file."""
+        p = os.path.join(self.home, ".claude", "settings.json")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if content is None:
+            if os.path.exists(p):
+                os.remove(p)
+            return
+        if content == "bad_json":
+            text = '{"hooks": {"SessionStart": [ not json'
+        else:
+            cmd = "python3 ~/.claude/hooks/postcompact-inject.py"
+            if content == "ledger":
+                cmd += " --ledger --part 1"
+            else:
+                cmd += " --part 1"
+            text = json.dumps({"hooks": {"SessionStart": [
+                {"matcher": "compact", "hooks": [{"type": "command", "command": cmd}]}]}})
+        with open(p, "w") as f:
+            f.write(text)
+
     def start(self, args=("--part", "1"), extra=None):
         pl = {"cwd": self.proj, "session_id": SID, "hook_event_name": "SessionStart", "source": "compact",
               "transcript_path": self.tpath}
         env = dict(ENVX)
+        if self.ledger_env_on:
+            env.pop("HANDOFF_LEDGER", None)
         env.update(extra or {})
         r = self.script("postcompact-inject.py", args, pl, extra=env)
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout)
@@ -106,10 +134,15 @@ class Stored(Base):
 
 # ---------------------------------------------------------------- AC 305-308 the output at session start
 class Inject(Base):
+    # AC 305-308 setup: the temp HOME has `~/.claude/settings.json` with a SessionStart command that holds `--ledger`,
+    # and HANDOFF_LEDGER is not `0` at session start (F92.b amendment)
+    ledger_env_on = True
+
     def setUp(self):
         super().setUp()
         self.ledger([RULE_A])
         self.marker(True)
+        self.settings("ledger")
         self.pre()
 
     def test_ac305_part1_holds_the_short_line_and_no_long_text_no_rule_line(self):
@@ -179,6 +212,72 @@ class Inject(Base):
         i = lines.index(LONG_1250)
         self.assertEqual(lines[i + 1], RULE_SENTENCE)
         self.assertTrue(lines[i + 2].startswith("- summary node: "), lines[i:i + 4])
+
+
+class AmendedConditionC(Base):
+    """AC 328-329 (F92.b amendment): condition C also needs HANDOFF_LEDGER not `0` and a SessionStart command that holds
+    `--ledger` in `~/.claude/settings.json`. The setup of AC 305 holds, then one part of C is taken away. The long
+    recall line must never be lost: `--part 1` holds it exactly 1 time, and not the short line or its sentence."""
+    ledger_env_on = True
+
+    def setUp(self):
+        super().setUp()
+        self.ledger([RULE_A])
+        self.marker(True)
+        self.settings("ledger")
+        self.pre()
+
+    def check_long_form(self, c):
+        self.assertEqual(c.count(LONG), 1, c[:900])
+        self.assertNotIn(SENT2, c)
+        self.assertEqual(len(self.recall_lines(c)), 1)
+        self.assertNotIn(SHORT, c)
+
+    def test_ac305_setup_baseline_is_condition_c(self):
+        c = self.ctx()
+        self.assertEqual(self.recall_lines(c), [SHORT])
+        self.assertNotIn(LONG, c)
+
+    def test_ac328_handoff_ledger_zero_gives_the_long_line(self):
+        self.check_long_form(self.ctx(extra={"HANDOFF_LEDGER": "0"}))
+
+    def test_ac328_the_long_line_comes_with_the_rule_line(self):
+        c = self.ctx(extra={"HANDOFF_LEDGER": "0"})
+        self.assertEqual(c.count(RULE_SENTENCE), 1, "the usual addition of the long line (F68)")
+        lines = c.split("\n")
+        i = [k for k, l in enumerate(lines) if l.startswith("- recall:")][0]
+        self.assertEqual(lines[i + 1], RULE_SENTENCE)
+
+    def test_ac328_handoff_ledger_zero_with_agent_file_adds_the_agent_sentence(self):
+        self.agent_file()
+        c = self.ctx(extra={"HANDOFF_LEDGER": "0"})
+        self.assertEqual(c.count(LONG), 1)
+        self.assertIn(SENTENCE, c)
+        self.assertNotIn(SENT2, c)
+
+    def test_ac329_settings_without_a_ledger_command_gives_the_long_line(self):
+        self.settings("no_ledger")
+        self.check_long_form(self.ctx())
+
+    def test_ac329_settings_that_is_not_valid_json_gives_the_long_line(self):
+        self.settings("bad_json")
+        self.check_long_form(self.ctx())
+
+    def test_ac329_no_settings_file_gives_the_long_line(self):
+        self.settings(None)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", "settings.json")))
+        self.check_long_form(self.ctx())
+
+    def test_ac329_empty_settings_object_gives_the_long_line(self):
+        with open(os.path.join(self.home, ".claude", "settings.json"), "w") as f:
+            f.write("{}")
+        self.check_long_form(self.ctx())
+
+    def test_ac329_a_ledger_command_in_another_event_is_not_enough(self):
+        with open(os.path.join(self.home, ".claude", "settings.json"), "w") as f:
+            json.dump({"hooks": {"PreCompact": [{"hooks": [{"type": "command", "command":
+                       "python3 ~/.claude/hooks/postcompact-inject.py --ledger --part 1"}]}]}}, f)
+        self.check_long_form(self.ctx())
 
 
 class NotConditionC(Base):

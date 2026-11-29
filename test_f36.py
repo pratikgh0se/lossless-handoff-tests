@@ -725,7 +725,8 @@ class Inject(F36):
         content = self.latest()
         self.assertEqual(self.health()["status"], "reduced")
         ctx = self.post_ctx()
-        self.assertEqual(ctx, PLAIN + content.strip())
+        # F92.b amendment: no `--ledger` registered, so the long recall line replaces the stored short line
+        self.assertEqual(ctx, PLAIN + as_injected(content).strip())
         self.assertIsNone(self.degraded_file())
 
     def test_ac65_degraded_then_inject_warns(self):
@@ -734,7 +735,7 @@ class Inject(F36):
         content = self.latest()
         ctx = self.post_ctx()
         self.assertTrue(ctx.startswith("HANDOFF DEGRADED: no agent handoff; Haiku fallback failed."))
-        self.assertTrue(ctx.endswith(PLAIN + content.strip()))
+        self.assertTrue(ctx.endswith(PLAIN + as_injected(content).strip()))  # F92.b amendment: long line, no `--ledger`
         self.assertEqual(self.degraded_file()["reasons"], ["agent_absent", "fallback_failed"])
 
     def test_ac65_fresh_then_inject_plain(self):
@@ -742,7 +743,7 @@ class Inject(F36):
         self.run_ok()
         content = self.latest()
         self.assertEqual(self.health()["status"], "ok")
-        self.assertEqual(self.post_ctx(), PLAIN + content.strip())
+        self.assertEqual(self.post_ctx(), PLAIN + as_injected(content).strip())  # F92.b amendment: long line, no `--ledger`
         self.assertIsNone(self.degraded_file())
 
     def test_ac65_existing_degraded_file_semantics(self):
