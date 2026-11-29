@@ -123,8 +123,14 @@ class Stored(Base):
         self.assertNotIn("recall.py", t)
 
     def test_ac304_subagent_handoff_keeps_the_long_line(self):
-        self.pre({"agent_id": "a1b2c3d4e5f6a7b8", "agent_type": "general-purpose"})
-        files = glob.glob(os.path.join(self.hd, "*-latest.md"))
+        aid = "a1b2c3d4e5f6a7b8"
+        # F46: a subagent event carries the parent's transcript_path; the subagent's own transcript is
+        # <dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl. Without it, no handoff is written.
+        write_transcript(os.path.join(os.path.dirname(self.tpath), SID, "subagents", "agent-%s.jsonl" % aid),
+                         [dict(e, isSidechain=True, agentId=aid)
+                          for e in (user("sub task: read the parser"), asst("reading it"))])
+        self.pre({"agent_id": aid, "agent_type": "general-purpose"})
+        files = glob.glob(os.path.join(self.hd, "%s-a-%s-latest.md" % (SID, aid)))
         self.assertEqual(len(files), 1, files)
         t = open(files[0]).read()
         self.assertEqual(len(self.recall_lines(t)), 1)
@@ -200,7 +206,10 @@ class Inject(Base):
             f.write(old)
         want = old.rstrip("\n").replace(LONG_1250, LONG_1250 + "\n" + RULE_SENTENCE)
         c = self.ctx()
-        self.assertEqual(c, PLAIN + want)
+        # the fixture has no agent handoff, so hooks 1.25.0 (checked: 0.23.0 prints the same) puts the F35 degraded
+        # warning first (AC 62); it is part of the old output
+        degraded = "HANDOFF DEGRADED: no agent handoff. Verify the handoff against the transcript before acting.\n"
+        self.assertEqual(c, degraded + PLAIN + want)
 
     def test_ac308_a_stored_long_line_with_a_node_line(self):
         fx = Fx.standard(self.tpath, self.proj, sid=SID)
