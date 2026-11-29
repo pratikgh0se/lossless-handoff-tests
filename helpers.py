@@ -227,6 +227,26 @@ DROP37 = ["## Files touched (last 30)", "## Last Bash commands", "## Git", "## T
 PLAIN = "Pre-compaction handoff (auto-saved):\n"
 PLAIN2 = "Pre-compaction handoff (auto-saved, part 2):\n"
 
+# F92.a/b: a main-session handoff file holds the short recall line. When condition C is false (no `--ledger` command
+# registered in ~/.claude/settings.json, or HANDOFF_LEDGER=0) the injected text holds the long line in its place.
+RECALL_SHORT = ('- recall: earlier chats in this project are searchable word for word: python3 ~/.claude/hooks/recall.py '
+                'search "<words or regex>". The full recall rule is injected one time at each session start, with the '
+                'project decisions.')
+RECALL_LONG_1250 = ('- recall: earlier chats in this project are searchable word for word: python3 ~/.claude/hooks/recall.py '
+                    'search "<words or regex>" (same full path for: open <id> [<id> ...]; user --last 20. One call takes '
+                    'several patterns or several ids. Do not use cd, a loop or a shell variable). Use it before acting on '
+                    'anything vague here (exact commands, numbers, paths, names, the user\'s wording) and whenever the user '
+                    'refers to something said earlier; quote what you find instead of guessing. If recall and the decisions '
+                    'list disagree, the decisions list and the user\'s latest words win: recall shows history, not current '
+                    'rules. If a hit is a tool call that shows `-> result <id>`, open that id to see what the tool returned.')
+
+
+def as_injected(stored):
+    """The text a handoff file gives at session start when no `--ledger` command is registered (condition C false):
+    the stored short recall line is swapped for the long line (no rule line, agent sentence or MCP sentence in these
+    fixtures). A file without the short line is returned as it is."""
+    return stored.replace(RECALL_SHORT, RECALL_LONG_1250)
+
 
 def dropped37(text, expected):
     """Sections of `expected` (subset of DROP37) missing from text, in F37.2 order."""

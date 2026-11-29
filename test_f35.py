@@ -757,11 +757,14 @@ class Unchanged(F35):
         p = self.run_post({"session_id": "S"})
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         ctx = json.loads(p.stdout)["hookSpecificOutput"]["additionalContext"]
-        full = "Pre-compaction handoff (auto-saved):\n" + content.strip()
+        # F92.b amendment: no `--ledger` is registered, so the injected text holds the long recall line in the place
+        # of the short line of the stored file
+        injected = as_injected(content)
+        full = "Pre-compaction handoff (auto-saved):\n" + injected.strip()
         if len(full) < 10000:
             self.assertTrue(ctx.endswith(full))  # F36: degraded prefix allowed
         else:  # F37.3: inline cut; the inlined part is a prefix of the content and the continuation line ends it
-            self.assertIn("Pre-compaction handoff (auto-saved):\n" + content.strip()[:200], ctx)
+            self.assertIn("Pre-compaction handoff (auto-saved):\n" + injected.strip()[:200], ctx)
             self.assertTrue(ctx.rstrip().split("\n")[-1].startswith("[Handoff continues in "))
         self.assertLess(len(ctx), 10000)
 
