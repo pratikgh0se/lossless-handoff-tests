@@ -17,6 +17,12 @@ RECALL_LINE = ('- recall: earlier chats in this project are searchable word for 
                'history, not current rules.')
 
 
+# F92.a: the handoff file of a main session holds this short line; the long line (RECALL_LINE) is injected once per session start
+SHORT_RECALL_LINE = ('- recall: earlier chats in this project are searchable word for word: python3 ~/.claude/hooks/recall.py '
+                     'search "<words or regex>". The full recall rule is injected one time at each session start, with the '
+                     'project decisions.')
+
+
 def canon(line, extra=""):
     """F59.c: the recall line starts with the old exact text and may gain at most one more short sentence.
     Returns the old text (plus the optional `extra` sentence, e.g. F55.c) after checking the tail."""
@@ -800,10 +806,10 @@ class Hook(_f42.F42):
         self.install_hooks(True)
         r = self.pre_from()
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
-        lines = canon_lines(self.latest("S").split("\n"))
+        lines = self.latest("S").split("\n")  # F92.a: the stored main handoff holds the short line
         self.assertIn(AUTHORITY, lines)
         i = lines.index(AUTHORITY)
-        self.assertEqual(lines[i + 1], RECALL_LINE)
+        self.assertEqual(lines[i + 1], SHORT_RECALL_LINE)
         self.assertEqual(sum(1 for l in lines if l.startswith("- recall:")), 1)
 
     def test_ac148_omitted_when_recall_missing(self):

@@ -6,7 +6,7 @@ import json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 from helpers import HOOKS_DIR, PRE, POST, PLAIN, run_install, run_uninstall
 from test_f45_no_silent_miss import F45Base, iso
-from test_f44_recall import key_for, RECALL_LINE, canon
+from test_f44_recall import key_for, RECALL_LINE, SHORT_RECALL_LINE, canon
 from test_content import git
 
 MARKER = "<!-- lossless-handoff:recall-agent -->"
@@ -193,8 +193,10 @@ class RecallLine(F45Base):
         self.write_transcript([{"type": "user", "message": {"content": "Please remember the blue palette decision"}}])
         r = self.run_pre({"session_id": "S", "cwd": self.proj, "trigger": "auto", "transcript_path": self.tpath})
         self.assertEqual(r.returncode, 0, r.stderr)
+        # F92.a: the stored main handoff holds the short line; the F55.c sentence is added to the injected long line only
         line = self.recall_line(self.latest("S"))
-        self.assertEqual(canon(line, SENTENCE), RECALL_LINE + " " + SENTENCE, line[-300:])
+        self.assertEqual(line, SHORT_RECALL_LINE)
+        self.assertNotIn(SENTENCE, self.latest("S"))
 
     def test_f55c_precompact_handoff_without_agent_file_unchanged(self):
         self.write_transcript([{"type": "user", "message": {"content": "Please remember the blue palette decision"}}])
